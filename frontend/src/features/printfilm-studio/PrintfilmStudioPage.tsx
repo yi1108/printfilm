@@ -13,7 +13,7 @@ import { writingContext, writingDependents, writingInputSignature, createWriting
 import { connectedGenerationPrompt } from './canvas/generationPrompt'
 import { WritingRunStore } from './canvas/WritingRunStore'
 import { nodeDraft } from './canvas/nodeDraft'
-import { bindNamedPromptReferences, bindUploadedImageMentions, plainPrompt, type PromptReference } from './canvas/promptMentions'
+import { bindNamedPromptReferences, bindUploadedImageMentions, plainPrompt, uploadedImageGuide, type PromptReference } from './canvas/promptMentions'
 import { videoPromptAudio } from './canvas/videoPromptAudio'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -1171,7 +1171,7 @@ function PrintfilmStudioWorkspace() {
         kinds.push(kind)
         return true
       }
-      const uploadedImages: { nodeId: string; assetId?: string }[] = []
+      const uploadedImages: { nodeId: string; assetId?: string; label: string; character: boolean }[] = []
       const audioNumbers = new globalThis.Map<number, number>()
       let audioCount = 0
       const activeReferences = linkedNodeReferences(source, nodesRef.current, edgesRef.current).filter((node) => !hiddenRefIds.includes(node.id))
@@ -1200,7 +1200,10 @@ function PrintfilmStudioWorkspace() {
         if (kind === 'text') continue
         if (!isVideoAction && kind !== 'image') throw new Error('图片编辑仅支持图片参考，请移除音视频参考')
         if (!await addReference(node, media, kind)) continue
-        if (kind === 'image') uploadedImages.push({ nodeId: node.id, assetId: node.data.assetId == null ? undefined : String(node.data.assetId) })
+        if (kind === 'image') uploadedImages.push({
+          nodeId: node.id, assetId: node.data.assetId == null ? undefined : String(node.data.assetId),
+          label: String(node.data.label || ''), character: node.type === 'character' || node.data.storyKind === 'character',
+        })
         if (kind === 'audio') {
           audioCount += 1
           if (typeof node.data.assetId === 'number' && !audioNumbers.has(node.data.assetId)) audioNumbers.set(node.data.assetId, audioCount)
@@ -1238,7 +1241,8 @@ function PrintfilmStudioWorkspace() {
         ? bindUploadedImageMentions(userPrompt, uploadedImages)
         : plainPrompt(userPrompt))
       const referenceScript = isVideoAction ? referenceText : referenceText.slice(0, 6000)
-      const rawMessage = [providerPrompt, referenceScript && `参考脚本：\n${referenceScript}`, voiceDirections.join('\n')].filter(Boolean).join('\n\n')
+      const imageGuide = !storyInputs && isVideoAction && videoMode === 'omni_reference' ? uploadedImageGuide(uploadedImages) : ''
+      const rawMessage = [providerPrompt, imageGuide, referenceScript && `参考脚本：\n${referenceScript}`, voiceDirections.join('\n')].filter(Boolean).join('\n\n')
       const message = isVideoAction ? videoPromptAudio(rawMessage, genModel) : rawMessage
       let priceVersion: number | undefined
       if (toolId === 't2v') {
