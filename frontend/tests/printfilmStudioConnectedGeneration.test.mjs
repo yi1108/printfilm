@@ -169,6 +169,7 @@ test('connected writing and the saved character voice reach both video requests'
       assert.match(body.get('prompt'), /尾部标记/)
       assert.match(body.get('prompt'), /@舞者抬头/)
       assert.match(body.get('prompt'), /参考素材：舞者（@图片1）/)
+      assert.match(body.get('prompt'), /参考图编号与素材对应关系：\n@图片1：舞者，用于保持角色身份、外貌和服装一致/)
       assert.match(body.get('prompt'), /@音频1：仅用于舞者的对白音色/)
       assert.deepEqual(JSON.parse(body.get('references')), [
         { asset_id: 8, role: 'reference_image' },

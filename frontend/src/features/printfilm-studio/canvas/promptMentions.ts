@@ -86,6 +86,15 @@ export function bindUploadedImageMentions(value: string, images: readonly { node
   }).join('')
 }
 
+export function uploadedImageGuide(images: readonly { label: string; character: boolean }[]) {
+  const entries = images.flatMap(({ label, character }, index) => {
+    const name = label.replace(/\s+/g, ' ').trim()
+    if (!name) return []
+    return [`@图片${index + 1}：${name}${character ? '，用于保持角色身份、外貌和服装一致' : ''}`]
+  })
+  return entries.length ? `参考图编号与素材对应关系：\n${entries.join('\n')}` : ''
+}
+
 /** Keep stable reference IDs in storage, never serialize thumbnail URLs into the prompt. */
 export function readPromptDom(root: Node): string {
   if (root.nodeType === 3) return root.textContent || ''
