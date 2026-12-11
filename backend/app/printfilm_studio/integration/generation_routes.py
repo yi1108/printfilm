@@ -109,7 +109,7 @@ async def project_tasks(project_id: int, body: ToolTaskQueryRequest, db: AsyncSe
     for row, task in rows:
         await sync_generation_record(db, row)
         asset_id = await materialize_results(db, project_id, task, row)
-        result.append({**_canvas_task_item(row, user), 'user_id': str(row.user_id), 'asset_id': asset_id, 'can_cancel': task.status == 'pending' and task.requested_by == user.id, 'generation_stage': 'transferring' if task.provider_status == 'transferring' else 'queued' if task.status == 'pending' or task.provider_status == 'queued' else 'generating'})
+        result.append({**_canvas_task_item(row, user), 'user_id': str(row.user_id), 'asset_id': asset_id, 'can_cancel': task.status == 'pending' and task.requested_by == user.id, 'generation_stage': 'moderating' if task.provider_status == 'moderating' else 'transferring' if task.provider_status == 'transferring' else 'queued' if task.status == 'pending' or task.provider_status == 'queued' else 'generating'})
     await db.commit()
     found = {item['id'] for item in result}
     return {'data': result, 'missing_ids': [item for item in body.ids if item not in found]}

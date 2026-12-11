@@ -192,7 +192,13 @@ async def poll_generation_video(task_id: int) -> None:
             async def stage_changed(stage):
                 task.provider_status = stage
                 await db.commit()
-            data = await poll_video_task(user, task.provider_task_id, on_stage=stage_changed)
+            review = (row.params or {}).get("video_review")
+            if get_settings().aliyun_video_moderation_enabled or review is not None:
+                data = await poll_video_task(user, task.provider_task_id, review=review or {})
+                if data.get("review"):
+                    row.params = {**(row.params or {}), "video_review": data["review"]}
+            else:
+                data = await poll_video_task(user, task.provider_task_id, on_stage=stage_changed)
             task.provider_status = data["status"]
             if data["status"] == "succeeded":
                 usage = data.get("usage") or {}

@@ -162,7 +162,7 @@ const StudioNodeView = memo(function StudioNodeView({ id, data, type, selected, 
 
   let body: ReactNode
   if (busy) {
-    const stage = isText ? 'AI 正在写作' : submitting ? '正在提交任务' : data.generationStage === 'transferring' ? '成片转存中' : data.status === 'queued' ? '排队中 · 正在更新排队信息' : data.status === 'awaiting_composite' ? '正在合成' : '云端生成中'
+    const stage = isText ? 'AI 正在写作' : submitting ? '正在提交任务' : data.generationStage === 'moderating' ? '内容审核中' : data.generationStage === 'transferring' ? '成片转存中' : data.status === 'queued' ? '排队中 · 正在更新排队信息' : data.status === 'awaiting_composite' ? '正在合成' : '云端生成中'
     body = <div className={`pf-node-generating ${data.status === 'queued' ? 'is-queued' : ''}`} role="status" aria-label={`${title}：${stage}`}><b>{stage}</b><div className="pf-generation-track" role="progressbar" aria-label={stage}><span /></div><small>{data.status === 'queued' ? '等待资源分配，完成后自动继续' : '任务正在后台执行，结果将自动显示'}</small></div>
   } else if (kind === 'compose') {
     body=<div className="pf-composition-node nodrag nopan"><Scissors size={24}/><div>{composition.count} 个片段{composition.pending&&<small>{composition.pending}</small>}</div></div>
