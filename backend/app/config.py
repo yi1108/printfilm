@@ -217,6 +217,11 @@ class Settings(BaseSettings):
     oss_enabled: bool = False
     oss_endpoint: str = "oss-cn-beijing.aliyuncs.com"
     oss_region: str = "cn-hangzhou"
+    aliyun_image_moderation_enabled: bool = False
+    aliyun_video_moderation_enabled: bool = False
+    aliyun_moderation_region: str = "cn-shanghai"
+    aliyun_moderation_access_key_id: str = ""
+    aliyun_moderation_access_key_secret: str = ""
     oss_bucket: str = ""
     oss_folder: str = "kepu"
     oss_access_key_id: str = ""

@@ -189,6 +189,12 @@ async def run_image_tool(
         raise ValueError("不支持的生图工具")
 
     from app.services.ark import force_real_image
+    from app.services.aliyun_image_moderation import moderate
+
+    moderation_options = {}
+    if tool_id == "t2i" and get_settings().aliyun_image_moderation_enabled:
+        await moderate("prompt", f"{full_prompt}。避免：{negative}" if negative else full_prompt)
+        moderation_options["moderate_output"] = True
 
     with force_real_image():
         result = await ark.gen_image(
@@ -200,6 +206,7 @@ async def run_image_tool(
             size=resolution or size,
             model=(model_id or "").strip() or None,
             aspect_ratio=ratio or "auto",
+            **moderation_options,
         )
     await record_seedream_image_usage(
         db,
@@ -256,6 +263,11 @@ async def start_video_tool(
     from app.services.studio_generation import video_audio_enabled
     generate_audio = video_audio_enabled(model_id, generate_audio)
     ark = get_ark()
+    if get_settings().aliyun_video_moderation_enabled and prompt.strip():
+        from app.services.aliyun_image_moderation import moderate
+
+        for offset in range(0, len(prompt), 800):
+            await moderate("prompt", prompt[offset:offset + 900])
     if video_mode:
         from app.services.media_models.prices import resolve_strategy
         from app.services.media_models.planning import reference_params
@@ -263,6 +275,17 @@ async def start_video_tool(
         params = {"prompt": prompt.strip(), "duration": int(str(duration_raw or "5").removesuffix("s")),
                   "resolution": resolution or "480p", "aspect_ratio": ratio or "9:16",
                   "generate_audio": generate_audio, **reference_params(references or {})}
+        if get_settings().aliyun_video_moderation_enabled:
+            from app.services.aliyun_image_moderation import moderate
+
+            if params.get("reference_videos") or params.get("reference_audios"):
+                raise ValueError("当前内容审核暂不支持视频或音频参考，请改用图片参考。")
+            images = [params.get("first_frame"), params.get("last_frame"), *(params.get("reference_images") or [])]
+            for image in dict.fromkeys(filter(None, images)):
+                source = storage.local_path_from_url(image)
+                if source is None:
+                    source = image if image.startswith(("https://", "http://")) else Path(image)
+                await moderate("image", source)
         for field in ("first_frame", "last_frame"):
             if params.get(field) and not params[field].startswith(("https://", "http://", "/static/")):
                 params[field] = publish_public(Path(params[field]))
@@ -276,6 +299,11 @@ async def start_video_tool(
         return {"kind": "video", "urls": [], "task_id": task_id, "status": "queued", "preview_url": preview,
                 "message": "视频生成中，请稍候"}
     duration = duration_seconds(duration_raw)
+    if get_settings().aliyun_video_moderation_enabled:
+        from app.services.aliyun_image_moderation import moderate
+
+        for file in files:
+            await moderate("image", file)
     still_path: Path | None = None
     preview_url: str | None = None
 
@@ -289,6 +317,7 @@ async def start_video_tool(
             project_id=0,
             shot_no=output_no or user.id,
             size=ratio_to_size(ratio or "9:16"),
+            **({"moderate_output": True} if get_settings().aliyun_video_moderation_enabled else {}),
         )
         await record_seedream_image_usage(
             db,
@@ -353,7 +382,7 @@ async def start_video_tool(
 
 
 # 单次查询视频任务；成功则下载并同步 OSS
-async def poll_video_task(user: User, task_id: str, *, on_stage=None) -> dict:
+async def poll_video_task(user: User, task_id: str, *, on_stage=None, review: dict | None = None) -> dict:
     ark = get_ark()
     result = await ark.fetch_task_once(task_id)
     usage = {
@@ -361,6 +390,46 @@ async def poll_video_task(user: User, task_id: str, *, on_stage=None) -> dict:
         "completion_tokens": int(result.completion_tokens or 0),
     }
     if result.status == "succeeded" and result.url:
+        if review is None and get_settings().aliyun_video_moderation_enabled:
+            return {"status": "failed", "error": "此旧版视频任务无法完成内容审核，请重新提交。", "urls": []}
+        if review is not None:
+            from tempfile import TemporaryDirectory
+            from app.services.aliyun_image_moderation import video_review
+
+            try:
+                if review.get("id"):
+                    level = await video_review(task_id=review["id"])
+                    if level is None:
+                        return {"status": "moderating", "kind": "video", "urls": [], "review": review}
+                    if level != "none":
+                        return {"status": "failed", "error": "生成视频未通过内容审核，请调整提示词后重试。", "urls": []}
+                with TemporaryDirectory(prefix="studio-video-review-") as directory:
+                    pending = Path(directory) / "video.mp4"
+                    if result.url.startswith("/static/"):
+                        source = storage.local_path_from_url(result.url)
+                        if source is None:
+                            raise RuntimeError("Missing source video")
+                        shutil.copyfile(source, pending)
+                    else:
+                        await ark.download_result_media(result.url, pending)
+                    with pending.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    if not review.get("id"):
+                        review_id = await video_review(path=pending)
+                        if not review_id:
+                            raise RuntimeError("Missing video review ID")
+                        return {"status": "moderating", "kind": "video", "urls": [],
+                                "review": {"id": review_id, "sha256": digest}}
+                    if digest != review.get("sha256"):
+                        raise RuntimeError("Video changed after review")
+                    dest = tools_dir(user.id) / f"v_{task_id[-10:]}.mp4"
+                    shutil.copyfile(pending, dest)
+                    url = publish_public(dest)
+                return {"status": "succeeded", "kind": "video", "urls": [url],
+                        "usage": usage, "raw_usage": result.raw_usage}
+            except Exception:
+                logger.warning("Video moderation or delivery failed task=%s", task_id)
+                return {"status": "failed", "error": "视频内容审核或转存暂不可用，请稍后重试。", "urls": []}
         if on_stage:
             await on_stage("transferring")
         dest = tools_dir(user.id) / f"v_{task_id[-10:]}.mp4"

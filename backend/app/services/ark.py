@@ -947,6 +947,7 @@ class ArkGateway:
         model: str | None = None,
         aspect_ratio: str | None = None,
         style_ref_urls: list[str] | None = None,
+        moderate_output: bool = False,
     ) -> ImageResult:
         """调用 TokenFree 生图（Seedream 家族在网关侧重映射）。
 
@@ -960,6 +961,8 @@ class ArkGateway:
             ark_model = resolved
 
         if self.mock:
+            if moderate_output:
+                raise RuntimeError("内容审核已启用，模拟生图暂不可用。")
             self._resolve_ark_route("image", ark_model)
             local = await asyncio.to_thread(self._write_mock_image, prompt, size)
             # _write_mock_image returns /static/...; publish to OSS when enabled
@@ -1007,6 +1010,7 @@ class ArkGateway:
                     model=ark_model,
                     aspect_ratio=aspect_ratio,
                     style_ref_urls=style_ref_urls,
+                    **({"moderate_output": True} if moderate_output else {}),
                 )
             except Exception as exc:  # noqa: BLE001
                 last_err = exc
@@ -1045,6 +1049,7 @@ class ArkGateway:
         model: str | None = None,
         aspect_ratio: str | None = None,
         style_ref_urls: list[str] | None = None,
+        moderate_output: bool = False,
     ) -> ImageResult:
         """单次 Seedream 请求并落盘（文件名含 uuid，避免重生成覆盖）。"""
         strategy, normalized, pinned_route = execution_params("image", {
@@ -1115,6 +1120,8 @@ class ArkGateway:
             reraise_upstream_timeout(exc, kind="生图", read_sec=IMAGE_GEN_READ_SEC)
 
         if getattr(self.settings, "local_media_mock", False) and not _force_real_image.get():
+            if moderate_output:
+                raise RuntimeError("内容审核已启用，模拟生图暂不可用。")
             return ImageResult(local_url=local_media_mock.media_url("default.jpg"), raw_usage={"simulated": True}, upstream_cost_fen=0)
 
         raise_tokenfree_image_if_failed(data)
@@ -1143,7 +1150,18 @@ class ArkGateway:
         dl_headers = None
         if is_tokenfree_image_url(remote) or is_tokenfree_content_url(remote):
             dl_headers = self._route_headers(route)
-        await storage.download_to(remote, dest, headers=dl_headers)
+        if moderate_output:
+            from tempfile import TemporaryDirectory
+            from shutil import copyfile
+            from app.services.aliyun_image_moderation import moderate
+
+            with TemporaryDirectory(prefix="studio-image-review-") as directory:
+                pending = Path(directory) / name
+                await storage.download_to(remote, pending, headers=dl_headers)
+                await moderate("image", pending)
+                await asyncio.to_thread(copyfile, pending, dest)
+        else:
+            await storage.download_to(remote, dest, headers=dl_headers)
         merged_usage = dict(raw_usage or {})
         if resolved_size:
             merged_usage.setdefault("size", str(resolved_size))
