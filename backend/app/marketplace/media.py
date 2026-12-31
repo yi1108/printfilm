@@ -2,7 +2,7 @@
 import asyncio
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 
 from . import storage
@@ -54,6 +54,15 @@ async def asset_inline(record_id: int, db: DB, user: Visitor, purpose: str = "or
         key = getattr(asset, f"{purpose}_key", None)
     if not key:
         fail("该预览尚未生成", 409)
+    from .qianzhi_sync import is_link_key, remote_playback_url
+    if is_link_key(key):
+        rights = await rights_for(db, asset.id)
+        remote = remote_playback_url(rights.details if rights else None, key)
+        if not remote:
+            fail("视频地址无效", 409)
+        event(db, user.id, "asset", asset.id, "preview_" + purpose)
+        await db.commit()
+        return RedirectResponse(remote, status_code=302)
     payload = await asyncio.to_thread(storage.read, key)
     event(db, user.id, "asset", asset.id, "preview_" + purpose)
     await db.commit()
@@ -189,6 +198,14 @@ async def media_url(kind: str, record_id: int, purpose: str, db: DB, user: Visit
             content_type = "image/jpeg" if asset.kind == "video" else "image/png"
     if not key:
         fail("该预览尚未生成", 409)
+    from .qianzhi_sync import is_link_key, remote_playback_url
+    if purpose != "cover" and is_link_key(key):
+        played = await rights_for(db, asset.id)
+        remote = remote_playback_url(played.details if played else None, key)
+        if not remote:
+            fail("视频地址无效", 409)
+        await db.commit()
+        return {"url": remote, "expires_in": get_marketplace_settings().signed_url_seconds}
     url = await asyncio.to_thread(storage.signed, key, content_type)
     await db.commit()
     return {"url": url, "expires_in": get_marketplace_settings().signed_url_seconds}

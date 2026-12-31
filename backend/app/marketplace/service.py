@@ -103,6 +103,8 @@ def rights_valid(rights: Rights | None, *, full: bool = False) -> bool:
 
 def full_proof_present(rights: Rights) -> bool:
     """读取已核验材料时保留明确支持的历史授权；新提交另行检查现行版本。"""
+    if rights.details.get("source") == "qianzhi" and rights.details.get("legacy") == "published":
+        return True
     if rights.details.get("source") == "printfilm":
         from .letter_template import PUBLISHED_VERSIONS
         return bool(rights.details.get("authorization_id") and rights.details.get("authorization_version") in PUBLISHED_VERSIONS)
@@ -116,6 +118,9 @@ def public_work_filters() -> tuple:
     proof = or_(and_(Rights.details["source"].as_string() == "printfilm",
                      Rights.details["authorization_id"].as_string().is_not(None),
                      Rights.details["authorization_version"].as_string().in_(PUBLISHED_VERSIONS)),
+                and_(Work.source == "qianzhi",
+                     Rights.details["source"].as_string() == "qianzhi",
+                     Rights.details["legacy"].as_string() == "published"),
                 and_(Rights.details["source"].as_string() != "printfilm", Rights.certificate_asset_id.is_not(None)))
     def preview_exists():
         return select(WorkPreview.id).where(

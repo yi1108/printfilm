@@ -6,6 +6,7 @@ from fastapi.openapi.utils import get_openapi
 
 # 仅在生成文档时转换显示分组，路由和业务调用保持原有定义。
 TAG_DESCRIPTIONS = {
+    "live-support": ("在线客服", "登录用户咨询、客服接待、图片和已读。业务结果看响应体 code，登录失效仍返回 HTTP 401。"),
     "auth": ("账号与认证", "注册、登录、个人资料、密码修改与密码找回。受保护接口使用站内登录 JWT。"),
     "capabilities": ("平台能力", "查询当前平台启用的功能与模型能力，供客户端决定可用入口。"),
     "templates": ("创作模板", "查询可用模板、分类和模板详情。"),

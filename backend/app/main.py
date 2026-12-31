@@ -158,6 +158,10 @@ app.include_router(retired_teams_router, prefix="/api")
 app.include_router(team_content.personal_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 
+from app.api import live_support
+app.include_router(live_support.router, prefix="/api/user/support")
+app.include_router(live_support.admin_router, prefix="/api/admin/live-support")
+
 # 下游扩展仅注册独立路由和初始化，不改变原发布、生成及存储逻辑。
 from app.marketplace.bootstrap import install as install_marketplace
 install_marketplace(app)
@@ -329,6 +333,13 @@ async def _apply_schema_patches(engine_override: AsyncEngine | None = None) -> N
             )
         if "closed_at" not in ucols:
             await conn.execute(text("ALTER TABLE users ADD COLUMN closed_at TIMESTAMPTZ NULL"))
+        if "username" not in ucols:
+            await conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(60)"))
+            await conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx ON users (lower(username))"
+            ))
+        if "legacy_wp_hash" not in ucols:
+            await conn.execute(text("ALTER TABLE users ADD COLUMN legacy_wp_hash VARCHAR(255)"))
 
         # UsageEvent.drama_project_id for drama module billing
         uecols = await _pg_columns(conn, "usage_events")

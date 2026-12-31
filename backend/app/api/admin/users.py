@@ -80,6 +80,7 @@ async def reset_user_password(
     if user.role != "user" or user.id == admin.id:
         raise HTTPException(status_code=403, detail="仅支持重置普通用户的密码")
     user.hashed_password = hash_password(password)
+    user.legacy_wp_hash = None
     await db.commit()
     logger.info("Admin reset user password admin_id=%s user_id=%s", admin.id, user_id)
     return {"ok": True}

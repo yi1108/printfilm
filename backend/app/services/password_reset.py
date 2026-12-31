@@ -164,4 +164,5 @@ async def apply_password_reset(
     if not user:
         raise InvalidTokenError("重置链接无效或已过期")
     user.hashed_password = hash_password(new_password)
+    user.legacy_wp_hash = None
     await db.commit()

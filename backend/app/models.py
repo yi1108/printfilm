@@ -37,8 +37,12 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    # 旧站用户名。空值表示只使用邮箱登录。大小写不敏感的唯一约束在数据库索引上。
+    username: Mapped[str | None] = mapped_column(String(60), nullable=True)
     nickname: Mapped[str] = mapped_column(String(64), default="创作者")
     hashed_password: Mapped[str] = mapped_column(String(255))
+    # 旧站 WordPress 6.8 的 $wp 口令摘要。登录成功后改写成 bcrypt 并清空。
+    legacy_wp_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Legacy field; prefer balance_fen for billing
     quota_left: Mapped[int] = mapped_column(Integer, default=5)
     balance_fen: Mapped[int] = mapped_column(Integer, default=0)

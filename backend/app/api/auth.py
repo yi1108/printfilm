@@ -23,8 +23,9 @@ from app.services.account_closure import close_account
 from app.services.auth import (
     create_access_token,
     get_user_by_email,
+    get_user_for_login,
     hash_password,
-    verify_password,
+    password_matches,
 )
 from app.services.password_reset import (
     InvalidTokenError,
@@ -85,15 +86,16 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)) ->
 @router.post(
     "/login",
     response_model=TokenResponse,
-    summary="邮箱密码登录",
-    description="验证邮箱和密码并签发访问令牌；邮箱或密码错误返回 401。",
+    summary="用户名或邮箱登录",
+    description="使用用户名或邮箱加上密码签发访问令牌；账号或密码错误返回 401。",
     response_description="登录成功的访问令牌",
 )
 async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)) -> TokenResponse:
-    user = await get_user_by_email(db, body.email.lower())
-    if not user or not verify_password(body.password, user.hashed_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="邮箱或密码错误")
-    return TokenResponse(access_token=create_access_token(str(user.id)))
+    user = await get_user_for_login(db, body.email)
+    user_id = user.id if user is not None else None
+    if user_id is None or not await password_matches(db, user, body.password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号或密码错误")
+    return TokenResponse(access_token=create_access_token(str(user_id)))
 
 
 @router.post(
@@ -139,11 +141,12 @@ async def change_password(
     user: User = Depends(get_current_user),
 ) -> dict[str, bool]:
     """需要登录并校验当前密码；新密码不能与当前密码相同，成功后返回 ok。"""
-    if not verify_password(body.current_password, user.hashed_password):
+    if not await password_matches(db, user, body.current_password):
         raise HTTPException(status_code=400, detail="当前密码不正确")
     if body.current_password == body.new_password:
         raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
     user.hashed_password = hash_password(body.new_password)
+    user.legacy_wp_hash = None
     await db.commit()
     return {"ok": True}
 

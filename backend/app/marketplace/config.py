@@ -22,6 +22,8 @@ class MarketplaceSettings(BaseSettings):
     watermark_font: str = "C:/Windows/Fonts/msyh.ttc"
     worker_poll_seconds: float = Field(3, ge=1)
     worker_max_attempts: int = Field(3, ge=1, le=5)
+    # 0 关闭。默认每分钟看一次旧千知新发的短视频，只记地址。
+    qianzhi_sync_seconds: int = Field(60, ge=0, le=3600)
 
 
 @lru_cache

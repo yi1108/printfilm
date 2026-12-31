@@ -24,8 +24,9 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str
+    # 字段名仍叫 email，旧客户端不用改；内容可以是用户名或邮箱。
+    email: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class TokenResponse(BaseModel):

@@ -204,7 +204,11 @@ async def claim() -> tuple[int, str, dict] | None:
 async def backfill_display_size_once() -> bool:
     """每次最多补一条已入库但没有画幅的视频；失败写成 0，避免反复下载坏文件。"""
     async with AsyncSessionLocal() as db:
-        asset = (await db.execute(select(Asset).where(Asset.kind == "video", Asset.status == "ready", Asset.display_width.is_(None)).order_by(Asset.id).limit(1))).scalar_one_or_none()
+        from .qianzhi_sync import LINK_PREFIX
+        asset = (await db.execute(select(Asset).where(
+            Asset.kind == "video", Asset.status == "ready", Asset.display_width.is_(None),
+            ~Asset.object_key.startswith(LINK_PREFIX),
+        ).order_by(Asset.id).limit(1))).scalar_one_or_none()
         if not asset:
             return False
         snapshot = {"id": asset.id, "filename": asset.filename, "object_key": asset.object_key}
@@ -440,6 +444,14 @@ async def run_loop(*, standalone: bool = False) -> None:
             raise
         except Exception:
             logger.exception("市场 Worker 本轮失败，将延迟重试")
+        try:
+            if is_marketplace_enabled() and storage.configured():
+                from .qianzhi_sync import maybe_sync
+                await maybe_sync()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("旧千知地址同步本轮失败，将延迟重试")
         await asyncio.sleep(max(1, get_marketplace_settings().worker_poll_seconds))
 
 

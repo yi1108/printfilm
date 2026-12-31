@@ -159,6 +159,17 @@ async def create_session(body: PlaybackInput, request: Request, db: DB, user: Vi
         mode = "free" if free else "entitled" if publication and user and await has_entitlement(db, user.id, publication.id) else "preview"
         if mode == "entitled":
             await purchased_content(db, publication, user.id)
+    from .qianzhi_sync import is_link_key, remote_playback_url
+    if asset is not None and is_link_key(asset.object_key):
+        from .service import rights_for
+        rights = await rights_for(db, asset.id)
+        remote = remote_playback_url(rights.details if rights else None, asset.object_key)
+        if not remote:
+            error("MARKETPLACE_PLAYBACK_UNAVAILABLE", "视频地址无效", 409)
+        idle_seconds, max_seconds = session_limits()
+        return {"session_id": "", "playback_url": remote, "format": "mp4", "access_mode": mode,
+                "publication_id": publication.id if publication else None,
+                "expires_in": idle_seconds, "max_lifetime_seconds": max_seconds}
     await storage_ready()
     source_key = asset.object_key
     variant = "preview" if mode == "preview" else "full"

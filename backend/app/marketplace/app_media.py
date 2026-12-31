@@ -88,6 +88,9 @@ async def discover(db):
         and_(Work.sale_type != "free", ~work_preview))).limit(10))).all())
     for item in works:
         asset = await db.get(Asset, item.asset_id)
+        from .qianzhi_sync import is_link_key
+        if asset is not None and is_link_key(asset.object_key):
+            continue
         await enqueue(db, "work", item, asset)
         if item.sale_type != "free":
             preview = await preview_for(db, item)
@@ -105,6 +108,9 @@ async def discover(db):
         SeriesEpisode.series_id.in_(series_ids), or_(~episode_full, and_(paid_episode, ~episode_preview))).limit(10))).all())
     for item in episodes:
         asset = await db.get(Asset, item.asset_id)
+        from .qianzhi_sync import is_link_key
+        if asset is not None and is_link_key(asset.object_key):
+            continue
         await enqueue(db, "series_episode", item, asset)
         series = await db.get(Series, item.series_id)
         if not episode_is_free(series, item):

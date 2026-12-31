@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import User
 from app.models_tasks import TaskRun
 from app.models_teams import Team, TeamMember
-from app.services.auth import hash_password, verify_password
+from app.services.auth import hash_password, password_matches
 
 ACCOUNT_CONFIRMATION_WORD = "DELETE"
 UNFINISHED_TASK_STATUSES = (
@@ -51,7 +51,7 @@ async def close_account(
     """校验身份后原子匿名化资料；旧 JWT 会因注销墓碑而立即失效。"""
     if confirmation != ACCOUNT_CONFIRMATION_WORD:
         raise HTTPException(status_code=400, detail=f"请输入 {ACCOUNT_CONFIRMATION_WORD} 确认注销")
-    if not verify_password(password, user.hashed_password):
+    if not await password_matches(db, user, password):
         raise HTTPException(status_code=400, detail="当前密码不正确")
 
     # 锁定账号，防止两个注销请求同时通过身份校验。
@@ -63,10 +63,12 @@ async def close_account(
     closed_at = datetime.now(timezone.utc)
     anonymous_local_part = f"deleted-{user.id}-{secrets.token_hex(8)}"
     locked_user.email = f"{anonymous_local_part}@deleted.printfilm.invalid"
+    locked_user.username = None
     locked_user.nickname = "已注销用户"
     locked_user.phone = ""
     locked_user.avatar_url = ""
     locked_user.hashed_password = hash_password(secrets.token_urlsafe(48))
+    locked_user.legacy_wp_hash = None
     locked_user.closed_at = closed_at
 
     # 保留成员历史和外键，但立即撤销其团队工作区访问资格。
